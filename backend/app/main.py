@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 from decimal import Decimal
+import os
 
-from fastapi import Depends, FastAPI, HTTPException
+import stripe
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -114,10 +116,44 @@ def add_seats(event_id: int, data: s.SeatsIn, db: Session = Depends(get_db)):
     return event
 
 
-@app.post("/api/events/{event_id}/book", status_code=201, response_model=s.BookingOut)
+@app.post("/api/events/{event_id}/book", status_code=201, response_model=s.CheckoutOut)
 def book(event_id: int, data: s.BookIn, user: User = Depends(current_user),
          db: Session = Depends(get_db)):
-    return services.book(db, user, event_id, data.tickets)
+    booking, checkout_url = services.checkout(db, user, event_id, data.tickets)
+    return {"booking_id": booking.id, "checkout_url": checkout_url}
+
+
+@app.post("/api/payments/webhook")
+async def payment_webhook(
+    request: Request,
+    signature: str = Header(alias="Stripe-Signature"),
+    db: Session = Depends(get_db),
+):
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET")
+    if not webhook_secret:
+        raise HTTPException(503, "Stripe webhook is not configured.")
+    try:
+        event = stripe.Webhook.construct_event(
+            await request.body(), signature, webhook_secret
+        )
+    except (ValueError, stripe.SignatureVerificationError) as exc:
+        raise HTTPException(400, "Invalid Stripe webhook signature or payload.") from exc
+
+    def value(obj, key):
+        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+    event_type = value(event, "type")
+    data = value(event, "data")
+    checkout_session = value(data, "object")
+    session_id = value(checkout_session, "id")
+    if event_type == "checkout.session.completed":
+        if value(checkout_session, "payment_status") == "paid":
+            intent = value(checkout_session, "payment_intent")
+            intent_id = intent if isinstance(intent, str) else value(intent, "id")
+            services.complete_checkout(db, session_id, intent_id)
+    elif event_type == "checkout.session.expired":
+        services.expire_checkout(db, session_id)
+    return {"received": True}
 
 
 @app.get("/api/bookings/me", response_model=list[s.BookingOut])

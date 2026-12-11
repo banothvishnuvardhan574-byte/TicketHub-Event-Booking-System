@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { QRCodeSVG } from 'qrcode.react'
 import { CalendarDays, LogOut, Plus, Search, Ticket, Trash2, Users } from 'lucide-react'
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000' })
@@ -17,6 +18,18 @@ function errorMessage(error) {
 
 function getEvents(params = {}) {
   return api.get('/api/events/search', {params, headers: authHeader()})
+}
+
+function ticketQrPayload(booking, ticket) {
+  return JSON.stringify({
+    ticket_code: ticket.ticket_code,
+    booking_id: booking.id,
+    ticket_number: ticket.ticket_number,
+    event: booking.event.name,
+    category: booking.event.category,
+    venue: booking.event.venue,
+    starts_at: booking.event.starts_at,
+  })
 }
 
 function Shell({ children, isAdmin, onLogout }) {
@@ -142,9 +155,8 @@ function Events() {
   async function book(event) {
     const tickets = Number(ticketCounts[event.id] || 1)
     try {
-      await api.post(`/api/events/${event.id}/book`, {tickets}, {headers: authHeader()})
-      setMessage(`Booked ${tickets} ticket${tickets > 1 ? 's' : ''}`)
-      load()
+      const {data} = await api.post(`/api/events/${event.id}/book`, {tickets}, {headers: authHeader()})
+      window.location.assign(data.checkout_url)
     } catch (e) { setMessage(errorMessage(e)) }
   }
 
@@ -190,9 +202,10 @@ function Events() {
                   <input type="number" min="1" max={event.seats_available} value={ticketCounts[event.id] || 1} onChange={e=>setTicketCounts({...ticketCounts,[event.id]:e.target.value})}
                     className="w-20 rounded-lg border px-3 py-2"/>
                   <button disabled={soldOut || started} onClick={()=>book(event)} className="flex-1 rounded-lg bg-indigo-600 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300">
-                    {soldOut ? 'Sold out' : started ? 'Started' : 'Book now'}
+                    {soldOut ? 'Sold out' : started ? 'Started' : 'Pay & get ticket'}
                   </button>
                 </div>
+                <p className="mt-2 text-center text-xs text-slate-500">Secure checkout powered by Stripe</p>
               </div>
             </article>
           )
@@ -212,21 +225,69 @@ function Events() {
 function Bookings() {
   const [bookings, setBookings] = useState([])
   const [message, setMessage] = useState('')
-  async function load() { const {data}=await api.get('/api/bookings/me',{headers:authHeader()}); setBookings(data)}
-  useEffect(()=>{load().catch(e=>setMessage(errorMessage(e)))},[])
-  async function cancel(id) { try {await api.post(`/api/bookings/${id}/cancel`,{}, {headers:authHeader()}); setMessage('Booking cancelled'); load()} catch(e){setMessage(errorMessage(e))}}
+  const paymentReturn = new URLSearchParams(window.location.search).get('payment')
+  async function load() {
+    const {data}=await api.get('/api/bookings/me',{headers:authHeader()})
+    setBookings(data)
+    return data
+  }
+  useEffect(()=>{
+    let interval
+    let attempts = 0
+    const refresh = () => load()
+      .then(data => {
+        if (!data.some(booking => booking.payment?.status === 'pending')) {
+          window.clearInterval(interval)
+        }
+      })
+      .catch(e=>setMessage(errorMessage(e)))
+    refresh()
+    if (paymentReturn === 'success') {
+      interval = window.setInterval(() => {
+        attempts += 1
+        refresh()
+        if (attempts >= 10) window.clearInterval(interval)
+      }, 3000)
+    }
+    return () => window.clearInterval(interval)
+  }, [paymentReturn])
+  async function cancel(id) {
+    try {
+      await api.post(`/api/bookings/${id}/cancel`,{}, {headers:authHeader()})
+      setMessage('Booking cancelled and refund requested')
+      load()
+    } catch(e) {setMessage(errorMessage(e))}
+  }
   return (
     <>
       <h1 className="mb-6 text-4xl font-bold">My bookings</h1>
+      {paymentReturn === 'success' && bookings.some(booking => booking.payment?.status === 'pending') && <p className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">Confirming your payment and generating your tickets…</p>}
       {message && <p className="mb-5 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold">{message}</p>}
       <div className="space-y-4">
         {bookings.map(b=>(
-          <article key={b.id} className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:flex-row md:items-center">
-            <div><p className="text-xs font-bold uppercase text-indigo-600">Booking #{b.id}</p><h2 className="mt-1 text-xl font-bold">{b.event.name}</h2><p className="mt-1 text-sm text-slate-500">{b.tickets} ticket(s) · ₹{Number(b.total_price).toFixed(2)}</p></div>
-            <div className="flex items-center gap-3">
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status==='confirmed'?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-600'}`}>{b.status}</span>
-              {b.status==='confirmed' && new Date(b.event.starts_at)>new Date() && <button onClick={()=>cancel(b.id)} className="rounded-lg border border-rose-200 px-3 py-2 font-semibold text-rose-600">Cancel</button>}
+          <article key={b.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+              <div><p className="text-xs font-bold uppercase text-indigo-600">Booking #{b.id}</p><h2 className="mt-1 text-xl font-bold">{b.event.name}</h2><p className="mt-1 text-sm text-slate-500">{b.tickets} ticket(s) · ₹{Number(b.total_price).toFixed(2)} · {b.event.venue}</p></div>
+              <div className="flex items-center gap-3">
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status==='confirmed'?'bg-emerald-100 text-emerald-700':b.status==='pending'?'bg-amber-100 text-amber-800':'bg-slate-100 text-slate-600'}`}>{b.status}</span>
+                {b.payment && <span className="text-xs font-semibold capitalize text-slate-500">Payment: {b.payment.status}</span>}
+                {b.status==='confirmed' && new Date(b.event.starts_at)>new Date() && <button onClick={()=>cancel(b.id)} className="rounded-lg border border-rose-200 px-3 py-2 font-semibold text-rose-600">Cancel & refund</button>}
+              </div>
             </div>
+            {b.status === 'confirmed' && b.tickets_issued?.length > 0 && (
+              <div className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                {b.tickets_issued.map(ticket => (
+                  <div key={ticket.ticket_code} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3">
+                    <QRCodeSVG value={ticketQrPayload(b, ticket)} size={76} level="M" aria-label={`QR code for ticket ${ticket.ticket_number}`}/>
+                    <div className="min-w-0">
+                      <p className="font-bold">{b.event.category[0].toUpperCase()+b.event.category.slice(1)} ticket #{ticket.ticket_number}</p>
+                      <p className="mt-1 text-xs text-slate-500">{new Date(b.event.starts_at).toLocaleString()}</p>
+                      <p className="mt-1 break-all font-mono text-[10px] text-slate-400">{ticket.ticket_code}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </article>
         ))}
       </div>

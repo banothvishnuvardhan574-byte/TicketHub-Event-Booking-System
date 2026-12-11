@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -43,3 +43,27 @@ class Booking(Base):
     booked_at: Mapped[datetime] = mapped_column(default=utcnow)
     status: Mapped[str] = mapped_column(default="confirmed")
     event: Mapped[Event] = relationship()
+    payment: Mapped["Payment | None"] = relationship(back_populates="booking", uselist=False)
+    tickets_issued: Mapped[list["Ticket"]] = relationship(
+        back_populates="booking", order_by="Ticket.ticket_number"
+    )
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), unique=True)
+    stripe_session_id: Mapped[str] = mapped_column(String(255), unique=True)
+    stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(default="pending")
+    booking: Mapped[Booking] = relationship(back_populates="payment")
+
+
+class Ticket(Base):
+    __tablename__ = "tickets"
+    __table_args__ = (UniqueConstraint("booking_id", "ticket_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"))
+    ticket_number: Mapped[int]
+    ticket_code: Mapped[str] = mapped_column(String(64), unique=True)
+    booking: Mapped[Booking] = relationship(back_populates="tickets_issued")

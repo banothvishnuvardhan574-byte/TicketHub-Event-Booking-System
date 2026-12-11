@@ -2,7 +2,7 @@ Event Ticket Booking Backend - Test Report
 
 Command: pytest -v
 Environment: Python 3.11
-Result: 12 passed, 0 failed
+Result: 15 passed, 0 failed
 Date: 2026-12-11
 
 Coverage areas:
@@ -13,4 +13,9 @@ Coverage areas:
 - Invalid ticket quantities
 - Booking past events
 - Booking cancellation authorization and duplicate cancellation
+- Stripe INR Checkout configuration and pending seat reservation
+- Stripe payment confirmation and unique per-ticket codes
+- Checkout expiry releases held seats
+- Cancellation requests Stripe refund
+- Checkout remains disabled without Stripe configuration
 - Event search filters

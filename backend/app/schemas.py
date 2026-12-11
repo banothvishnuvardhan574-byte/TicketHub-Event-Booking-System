@@ -52,6 +52,22 @@ class SeatsIn(BaseModel):
     seats: Count
 
 
+class CheckoutOut(BaseModel):
+    checkout_url: str
+    booking_id: int
+
+
+class TicketOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    ticket_number: int
+    ticket_code: str
+
+
+class PaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    status: str
+
+
 class BookingOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -60,3 +76,5 @@ class BookingOut(BaseModel):
     total_price: Decimal
     booked_at: OutputTime
     status: str
+    payment: PaymentOut | None = None
+    tickets_issued: list[TicketOut] = Field(default_factory=list)

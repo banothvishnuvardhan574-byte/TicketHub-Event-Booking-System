@@ -10,6 +10,8 @@ A full-stack ticket booking application built with FastAPI, SQLAlchemy, PostgreS
 - Transactional booking with row locking
 - Booking history and cancellation
 - Automatic seat restoration on cancellation
+- Stripe-hosted checkout with pending-seat reservations and payment refunds
+- A unique QR ticket for every ticket paid for in a booking
 - Administrator event creation, updates, deletion, and seat additions
 - Responsive React interface
 
@@ -30,11 +32,11 @@ Copy-Item .env.example .env
 4. Start the API:
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-- API docs: http://localhost:8000/docs
-- Health check: http://localhost:8000/api/health
+- API docs: http://127.0.0.1:8001/docs
+- Health check: http://127.0.0.1:8001/api/health
 - Make an administrator: `python make_admin.py you@example.com`
 - Load repeat-safe local demo events (one per category, five seats each): `python seed_demo_events.py`
 
@@ -48,6 +50,16 @@ npm run dev
 
 Open http://localhost:5173. Set `VITE_API_URL` in `frontend/.env` if the API is hosted elsewhere.
 
+## Stripe checkout and QR tickets
+
+Bookings use Stripe Checkout in INR. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `backend/.env`; do not commit or share these keys. Configure a webhook endpoint at `/api/payments/webhook` for `checkout.session.completed` and `checkout.session.expired`. For local testing, use the Stripe CLI to forward webhook events:
+
+```powershell
+stripe listen --forward-to localhost:8001/api/payments/webhook
+```
+
+Copy the CLI's `whsec_...` value into `STRIPE_WEBHOOK_SECRET`, then restart the backend. Seats are held during checkout and released when the session expires. After successful payment, each ticket gets its own QR code containing the event, date, venue, ticket number, and an opaque ticket code. Card details remain on Stripe Checkout and are not stored by this application.
+
 ## Tests
 
 ```powershell
@@ -55,11 +67,11 @@ cd backend
 pytest -v
 ```
 
-The suite uses an isolated SQLite test database and currently verifies authentication, admin authorization, duplicate event codes, booking totals and seat changes, invalid ticket counts, past-event booking prevention, cancellation rules, and search filters.
+The suite uses an isolated SQLite test database and verifies authentication, admin authorization, duplicate event codes, Stripe checkout payloads, payment confirmation, individual ticket issuance, seat changes and expiry, refund handling, invalid ticket counts, past-event booking prevention, and search filters.
 
 ## Test report
 
-Latest local run: 12 tests passed, 0 failed. The run emitted one Starlette deprecation warning from the test client integration.
+Latest local run: 15 tests passed, 0 failed. The run emitted one Starlette deprecation warning from the test client integration.
 
 ## Screenshots
 
