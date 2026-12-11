@@ -21,7 +21,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Event Ticket Booking", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
+app.add_middleware(CORSMiddleware,
+                   allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 DUPLICATE_CODE = "Event code already exists"
 
