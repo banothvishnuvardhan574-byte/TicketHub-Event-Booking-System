@@ -36,7 +36,7 @@ uvicorn app.main:app --reload
 - API docs: http://localhost:8000/docs
 - Health check: http://localhost:8000/api/health
 - Make an administrator: `python make_admin.py you@example.com`
-- Load repeat-safe local demo events: `python seed_demo_events.py`
+- Load repeat-safe local demo events (one per category, five seats each): `python seed_demo_events.py`
 
 ## Frontend setup
 
