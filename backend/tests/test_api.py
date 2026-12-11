@@ -72,6 +72,26 @@ def test_duplicate_event_code_rejected(client, admin):
     assert make_event(client, admin, code="rock1").status_code == 409
 
 
+def test_admin_can_update_event(client, admin):
+    created = make_event(client, admin)
+    event_id = created.json()["id"]
+    updated = created.json() | {
+        "name": "Rock Night Live",
+        "venue": "Central Arena",
+        "price": "650.00",
+        "seats_available": 12,
+    }
+    response = client.put(
+        f"/api/events/{event_id}",
+        json=updated,
+        headers=admin,
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Rock Night Live"
+    assert response.json()["venue"] == "Central Arena"
+    assert response.json()["seats_available"] == 12
+
+
 def test_paid_booking_issues_one_unique_ticket_qr_per_ticket(client, admin, user, monkeypatch):
     mock_checkout(monkeypatch)
     make_event(client, admin)
@@ -96,6 +116,25 @@ def test_checkout_requires_stripe_configuration_without_reserving_seats(
     monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
     make_event(client, admin)
     response = book(client, user, 1)
+    assert response.status_code == 503
+    assert "STRIPE_SECRET_KEY" in response.json()["detail"]
+    assert seats(client, user) == 5
+
+
+def test_invalid_stripe_key_returns_configuration_error_without_reserving_seats(
+    client, admin, user, monkeypatch
+):
+    import stripe
+
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_invalid")
+    make_event(client, admin)
+
+    def reject_key(**kwargs):
+        raise stripe.AuthenticationError("invalid key")
+
+    monkeypatch.setattr("app.payments.stripe.checkout.Session.create", reject_key)
+    response = book(client, user, 1)
+
     assert response.status_code == 503
     assert "STRIPE_SECRET_KEY" in response.json()["detail"]
     assert seats(client, user) == 5

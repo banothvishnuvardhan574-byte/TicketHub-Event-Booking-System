@@ -1,9 +1,10 @@
-.env
-venv/
 .venv/
-.venv*/
+venv/
 __pycache__/
-*.db
+*.pyc
+.env
 node_modules/
-frontend/dist/
+dist/
+*.db
 .pytest_cache/
+.coverage

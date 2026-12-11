@@ -38,6 +38,11 @@ def create_checkout_session(booking: Booking, event: Event) -> stripe.checkout.S
             success_url=f"{frontend_url}/bookings?payment=success&session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{frontend_url}/?payment=cancelled",
         )
+    except stripe.AuthenticationError as exc:
+        logger.error("Stripe rejected the configured checkout key")
+        raise HTTPException(
+            503, "Stripe credentials are invalid. Check STRIPE_SECRET_KEY in backend/.env."
+        ) from exc
     except stripe.StripeError as exc:
         logger.exception("Stripe checkout session creation failed")
         raise HTTPException(502, "Stripe could not start checkout. Please try again.") from exc
