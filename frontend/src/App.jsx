@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { CalendarDays, CreditCard, LogOut, Plus, Search, Ticket, Trash2, Users } from 'lucide-react'
+import { CalendarDays, LogOut, Plus, Search, Ticket, Trash2, Users } from 'lucide-react'
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000' })
 
@@ -13,6 +13,10 @@ function authHeader() {
 function errorMessage(error) {
   const detail = error.response?.data?.detail
   return typeof detail === 'string' ? detail : 'Something went wrong'
+}
+
+function getEvents(params = {}) {
+  return api.get('/api/events/search', {params, headers: authHeader()})
 }
 
 function Shell({ children, isAdmin, onLogout }) {
@@ -91,16 +95,49 @@ function Auth({ onAuth }) {
 
 function Events() {
   const [events, setEvents] = useState([])
-  const [filters, setFilters] = useState({name:'', venue:'', category:'', min_price:'', max_price:''})
+  const [filters, setFilters] = useState({
+    name: '', venue: '', category: '', date_from: '', date_to: '', min_price: '', max_price: '',
+  })
   const [message, setMessage] = useState('')
   const [ticketCounts, setTicketCounts] = useState({})
+  const [loading, setLoading] = useState(true)
 
   async function load() {
-    const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v))
-    const { data } = await api.get('/api/events/search', {params, headers: authHeader()})
-    setEvents(data)
+    setLoading(true)
+    setMessage('')
+    const params = Object.fromEntries(
+      Object.entries(filters)
+        .filter(([, value]) => value)
+        .map(([key, value]) => [
+          key,
+          key === 'date_from' || key === 'date_to' ? new Date(value).toISOString() : value,
+        ]),
+    )
+    try {
+      const { data } = await getEvents(params)
+      setEvents(data)
+    } catch (e) {
+      setMessage(errorMessage(e))
+    } finally {
+      setLoading(false)
+    }
   }
-  useEffect(() => { load().catch(e => setMessage(errorMessage(e))) }, [])
+  useEffect(() => {
+    getEvents()
+      .then(({data}) => setEvents(data))
+      .catch(e => setMessage(errorMessage(e)))
+      .finally(() => setLoading(false))
+  }, [])
+
+  function clearFilters() {
+    setFilters({name: '', venue: '', category: '', date_from: '', date_to: '', min_price: '', max_price: ''})
+    setMessage('')
+    setLoading(true)
+    getEvents()
+      .then(({data}) => setEvents(data))
+      .catch(e => setMessage(errorMessage(e)))
+      .finally(() => setLoading(false))
+  }
 
   async function book(event) {
     const tickets = Number(ticketCounts[event.id] || 1)
@@ -116,14 +153,20 @@ function Events() {
       <div className="mb-8 flex items-end justify-between gap-4">
         <div><p className="font-semibold text-indigo-600">Discover experiences</p><h1 className="mt-1 text-4xl font-bold">Upcoming events</h1></div>
       </div>
-      <div className="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-5">
+      <div className="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-4">
         <input aria-label="Name" placeholder="Event name" value={filters.name} onChange={e=>setFilters({...filters,name:e.target.value})} className="rounded-lg border px-3 py-2"/>
         <input aria-label="Venue" placeholder="Venue" value={filters.venue} onChange={e=>setFilters({...filters,venue:e.target.value})} className="rounded-lg border px-3 py-2"/>
         <select aria-label="Category" value={filters.category} onChange={e=>setFilters({...filters,category:e.target.value})} className="rounded-lg border px-3 py-2">
           <option value="">All categories</option>{['concert','conference','sports','theatre'].map(v=><option key={v}>{v}</option>)}
         </select>
-        <input aria-label="Maximum price" type="number" placeholder="Max price" value={filters.max_price} onChange={e=>setFilters({...filters,max_price:e.target.value})} className="rounded-lg border px-3 py-2"/>
-        <button onClick={() => load()} className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white"><Search size={17}/> Search</button>
+        <input aria-label="Date from" type="datetime-local" value={filters.date_from} onChange={e=>setFilters({...filters,date_from:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <input aria-label="Date to" type="datetime-local" value={filters.date_to} onChange={e=>setFilters({...filters,date_to:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <input aria-label="Minimum price" type="number" min="0" placeholder="Min price" value={filters.min_price} onChange={e=>setFilters({...filters,min_price:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <input aria-label="Maximum price" type="number" min="0" placeholder="Max price" value={filters.max_price} onChange={e=>setFilters({...filters,max_price:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <div className="flex gap-2">
+          <button onClick={load} disabled={loading} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white disabled:opacity-60"><Search size={17}/> {loading ? 'Searching...' : 'Search'}</button>
+          <button onClick={clearFilters} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700">Clear</button>
+        </div>
       </div>
       {message && <p className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700">{message}</p>}
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -155,6 +198,13 @@ function Events() {
           )
         })}
       </div>
+      {!loading && events.length === 0 && (
+        <div className="mt-8 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+          <Ticket className="mx-auto text-slate-400" size={34}/>
+          <h2 className="mt-3 text-xl font-bold">No events found</h2>
+          <p className="mt-2 text-slate-500">Try different filters, or ask an administrator to add upcoming events.</p>
+        </div>
+      )}
     </>
   )
 }
