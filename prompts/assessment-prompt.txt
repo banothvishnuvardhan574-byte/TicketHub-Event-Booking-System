@@ -1,0 +1,6 @@
+TDD Kata: Event Ticket Booking System
+
+Build a complete full-stack Event Ticket Booking System using FastAPI/PostgreSQL and React/Tailwind.
+The original detailed requirements are retained in this repository submission and include authentication,
+administrator event management, ticket booking and cancellation, testing, Git workflow, README,
+screenshots, AI usage disclosure, and complete prompt-history documentation.

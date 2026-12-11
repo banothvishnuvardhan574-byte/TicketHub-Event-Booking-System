@@ -1,0 +1,226 @@
+import { useEffect, useState } from 'react'
+import axios from 'axios'
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { CalendarDays, CreditCard, LogOut, Plus, Search, Ticket, Trash2, Users } from 'lucide-react'
+
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000' })
+
+function authHeader() {
+  const token = localStorage.getItem('token')
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+function errorMessage(error) {
+  const detail = error.response?.data?.detail
+  return typeof detail === 'string' ? detail : 'Something went wrong'
+}
+
+function Shell({ children, isAdmin, onLogout }) {
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+          <Link to="/" className="flex items-center gap-2 text-xl font-bold text-indigo-700">
+            <Ticket size={26} /> TicketHub
+          </Link>
+          <nav className="flex items-center gap-2 text-sm font-semibold">
+            <Link className="rounded-lg px-3 py-2 hover:bg-slate-100" to="/">Events</Link>
+            <Link className="rounded-lg px-3 py-2 hover:bg-slate-100" to="/bookings">My bookings</Link>
+            {isAdmin && <Link className="rounded-lg px-3 py-2 text-indigo-700 hover:bg-indigo-50" to="/admin">Admin</Link>}
+            <button onClick={onLogout} className="ml-2 flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50">
+              <LogOut size={16}/> Logout
+            </button>
+          </nav>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+    </div>
+  )
+}
+
+function Auth({ onAuth }) {
+  const [mode, setMode] = useState('login')
+  const [form, setForm] = useState({ email: '', password: '' })
+  const [error, setError] = useState('')
+  const navigate = useNavigate()
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    try {
+      const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register'
+      const { data } = await api.post(path, form)
+      if (mode === 'register') {
+        setMode('login')
+        setError('Account created. Please log in.')
+        return
+      }
+      onAuth(data)
+      navigate('/')
+    } catch (e) { setError(errorMessage(e)) }
+  }
+
+  return (
+    <div className="grid min-h-screen place-items-center bg-[linear-gradient(135deg,#eef2ff,#fafafa)] px-4">
+      <form onSubmit={submit} className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl shadow-indigo-100">
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-600 text-white"><Ticket /></div>
+          <h1 className="text-3xl font-bold">Welcome to TicketHub</h1>
+          <p className="mt-2 text-slate-500">{mode === 'login' ? 'Sign in to discover events' : 'Create your account'}</p>
+        </div>
+        <label className="mb-4 block text-sm font-semibold">Email
+          <input required type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})}
+            className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-indigo-500"/>
+        </label>
+        <label className="mb-5 block text-sm font-semibold">Password
+          <input required minLength={8} type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})}
+            className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-indigo-500"/>
+        </label>
+        {error && <p className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+        <button className="w-full rounded-xl bg-indigo-600 py-3 font-bold text-white hover:bg-indigo-700">
+          {mode === 'login' ? 'Sign in' : 'Create account'}
+        </button>
+        <button type="button" onClick={() => {setMode(mode === 'login' ? 'register' : 'login'); setError('')}}
+          className="mt-5 w-full text-sm font-semibold text-indigo-700">
+          {mode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function Events() {
+  const [events, setEvents] = useState([])
+  const [filters, setFilters] = useState({name:'', venue:'', category:'', min_price:'', max_price:''})
+  const [message, setMessage] = useState('')
+  const [ticketCounts, setTicketCounts] = useState({})
+
+  async function load() {
+    const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v))
+    const { data } = await api.get('/api/events/search', {params, headers: authHeader()})
+    setEvents(data)
+  }
+  useEffect(() => { load().catch(e => setMessage(errorMessage(e))) }, [])
+
+  async function book(event) {
+    const tickets = Number(ticketCounts[event.id] || 1)
+    try {
+      await api.post(`/api/events/${event.id}/book`, {tickets}, {headers: authHeader()})
+      setMessage(`Booked ${tickets} ticket${tickets > 1 ? 's' : ''}`)
+      load()
+    } catch (e) { setMessage(errorMessage(e)) }
+  }
+
+  return (
+    <>
+      <div className="mb-8 flex items-end justify-between gap-4">
+        <div><p className="font-semibold text-indigo-600">Discover experiences</p><h1 className="mt-1 text-4xl font-bold">Upcoming events</h1></div>
+      </div>
+      <div className="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-5">
+        <input aria-label="Name" placeholder="Event name" value={filters.name} onChange={e=>setFilters({...filters,name:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <input aria-label="Venue" placeholder="Venue" value={filters.venue} onChange={e=>setFilters({...filters,venue:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <select aria-label="Category" value={filters.category} onChange={e=>setFilters({...filters,category:e.target.value})} className="rounded-lg border px-3 py-2">
+          <option value="">All categories</option>{['concert','conference','sports','theatre'].map(v=><option key={v}>{v}</option>)}
+        </select>
+        <input aria-label="Maximum price" type="number" placeholder="Max price" value={filters.max_price} onChange={e=>setFilters({...filters,max_price:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <button onClick={() => load()} className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white"><Search size={17}/> Search</button>
+      </div>
+      {message && <p className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700">{message}</p>}
+      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {events.map(event => {
+          const started = new Date(event.starts_at) <= new Date()
+          const soldOut = event.seats_available === 0
+          return (
+            <article key={event.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="h-32 bg-[linear-gradient(135deg,#4f46e5,#8b5cf6)] p-5 text-white">
+                <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold uppercase">{event.category}</span>
+              </div>
+              <div className="p-5">
+                <h2 className="text-xl font-bold">{event.name}</h2>
+                <p className="mt-2 text-sm text-slate-500">{event.venue}</p>
+                <p className="mt-3 flex items-center gap-2 text-sm font-semibold"><CalendarDays size={16}/>{new Date(event.starts_at).toLocaleString()}</p>
+                <div className="mt-5 flex items-center justify-between">
+                  <div><p className="text-xs text-slate-500">From</p><p className="text-lg font-bold">₹{Number(event.price).toFixed(2)}</p></div>
+                  <p className="text-sm text-slate-500">{event.seats_available} seats</p>
+                </div>
+                <div className="mt-4 flex gap-2">
+                  <input type="number" min="1" max={event.seats_available} value={ticketCounts[event.id] || 1} onChange={e=>setTicketCounts({...ticketCounts,[event.id]:e.target.value})}
+                    className="w-20 rounded-lg border px-3 py-2"/>
+                  <button disabled={soldOut || started} onClick={()=>book(event)} className="flex-1 rounded-lg bg-indigo-600 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300">
+                    {soldOut ? 'Sold out' : started ? 'Started' : 'Book now'}
+                  </button>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function Bookings() {
+  const [bookings, setBookings] = useState([])
+  const [message, setMessage] = useState('')
+  async function load() { const {data}=await api.get('/api/bookings/me',{headers:authHeader()}); setBookings(data)}
+  useEffect(()=>{load().catch(e=>setMessage(errorMessage(e)))},[])
+  async function cancel(id) { try {await api.post(`/api/bookings/${id}/cancel`,{}, {headers:authHeader()}); setMessage('Booking cancelled'); load()} catch(e){setMessage(errorMessage(e))}}
+  return (
+    <>
+      <h1 className="mb-6 text-4xl font-bold">My bookings</h1>
+      {message && <p className="mb-5 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold">{message}</p>}
+      <div className="space-y-4">
+        {bookings.map(b=>(
+          <article key={b.id} className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:flex-row md:items-center">
+            <div><p className="text-xs font-bold uppercase text-indigo-600">Booking #{b.id}</p><h2 className="mt-1 text-xl font-bold">{b.event.name}</h2><p className="mt-1 text-sm text-slate-500">{b.tickets} ticket(s) · ₹{Number(b.total_price).toFixed(2)}</p></div>
+            <div className="flex items-center gap-3">
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status==='confirmed'?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-600'}`}>{b.status}</span>
+              {b.status==='confirmed' && new Date(b.event.starts_at)>new Date() && <button onClick={()=>cancel(b.id)} className="rounded-lg border border-rose-200 px-3 py-2 font-semibold text-rose-600">Cancel</button>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Admin() {
+  const empty = {code:'',name:'',venue:'',category:'concert',starts_at:'',price:'',seats_available:''}
+  const [form,setForm]=useState(empty); const [events,setEvents]=useState([]); const [message,setMessage]=useState('')
+  async function load(){const {data}=await api.get('/api/events',{headers:authHeader()});setEvents(data)}
+  useEffect(()=>{load().catch(e=>setMessage(errorMessage(e)))},[])
+  async function create(e){e.preventDefault();try{await api.post('/api/events',{...form,price:Number(form.price),seats_available:Number(form.seats_available),starts_at:new Date(form.starts_at).toISOString()},{headers:authHeader()});setForm(empty);setMessage('Event created');load()}catch(e){setMessage(errorMessage(e))}}
+  async function remove(id){if(!window.confirm('Delete this event?'))return;try{await api.delete(`/api/events/${id}`,{headers:authHeader()});setMessage('Event deleted');load()}catch(e){setMessage(errorMessage(e))}}
+  async function addSeats(id){const seats=Number(window.prompt('Number of seats to add','10'));if(!seats||seats<1)return;try{await api.post(`/api/events/${id}/add-seats`,{seats},{headers:authHeader()});load()}catch(e){setMessage(errorMessage(e))}}
+  return (
+    <>
+      <h1 className="mb-6 text-4xl font-bold">Admin dashboard</h1>
+      {message&&<p className="mb-5 rounded-xl bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700">{message}</p>}
+      <form onSubmit={create} className="mb-8 grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
+        {['code','name','venue','price','seats_available'].map(key=><input key={key} required type={key==='price'||key==='seats_available'?'number':'text'} step={key==='price'?'0.01':'1'} placeholder={key.replace('_',' ').replace(/^\w/,c=>c.toUpperCase())} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} className="rounded-lg border px-3 py-2"/>)}
+        <select value={form.category} onChange={e=>setForm({...form,category:e.target.value})} className="rounded-lg border px-3 py-2"><option value="concert">Concert</option><option value="conference">Conference</option><option value="sports">Sports</option><option value="theatre">Theatre</option></select>
+        <input required type="datetime-local" value={form.starts_at} onChange={e=>setForm({...form,starts_at:e.target.value})} className="rounded-lg border px-3 py-2"/>
+        <button className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white"><Plus size={17}/> Create event</button>
+      </form>
+      <div className="grid gap-4 md:grid-cols-2">
+        {events.map(event=><article key={event.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="text-lg font-bold">{event.name}</h2><p className="mt-1 text-sm text-slate-500">{event.venue} · {event.seats_available} seats</p>
+          <div className="mt-4 flex gap-2"><button onClick={()=>addSeats(event.id)} className="flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-semibold"><Users size={15}/> Add seats</button><button onClick={()=>remove(event.id)} className="flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-600"><Trash2 size={15}/> Delete</button></div>
+        </article>)}
+      </div>
+    </>
+  )
+}
+
+export default function App() {
+  const [session,setSession]=useState(()=>({token:localStorage.getItem('token'),isAdmin:localStorage.getItem('isAdmin')==='true'}))
+  function onAuth(data){localStorage.setItem('token',data.access_token);localStorage.setItem('isAdmin',String(data.is_admin));setSession({token:data.access_token,isAdmin:data.is_admin})}
+  function logout(){localStorage.removeItem('token');localStorage.removeItem('isAdmin');setSession({token:null,isAdmin:false})}
+  if(!session.token) return <Auth onAuth={onAuth}/>
+  return <Shell isAdmin={session.isAdmin} onLogout={logout}><Routes>
+    <Route path="/" element={<Events/>}/>
+    <Route path="/bookings" element={<Bookings/>}/>
+    <Route path="/admin" element={session.isAdmin?<Admin/>:<Navigate to="/"/>}/>
+    <Route path="*" element={<Navigate to="/"/>}/>
+  </Routes></Shell>
+}

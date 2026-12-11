@@ -1,0 +1,16 @@
+Event Ticket Booking Backend - Test Report
+
+Command: pytest -v
+Environment: Python 3.11
+Result: 12 passed, 0 failed
+Date: 2026-12-11
+
+Coverage areas:
+- Registration and duplicate email handling
+- Admin-only event creation
+- Case-insensitive duplicate event codes
+- Booking total price and available-seat updates
+- Invalid ticket quantities
+- Booking past events
+- Booking cancellation authorization and duplicate cancellation
+- Event search filters
